@@ -29,6 +29,11 @@ rustc-hash = "1.1.0"
 bstr = "1.5.0"
 sha1 = "0.10.6"
 sha2 = "0.11.0"
+# digest 0.11 (pulled in by sha2 0.11) dropped both the `std::io::Write`
+# blanket impl and hex-formatting (LowerHex) for its `Array` output type, so
+# Sha256 hashing goes through `Update::update` + `hex::encode` instead of
+# `format!("{:x}", ...)` / `std::io::copy`.
+hex = "0.4"
 # Use the pure-Rust `rustls` TLS backend so we don't depend on an OpenSSL
 # installation on the CI runners. We disable the default features (which
 # include `platform-native-tls`) and explicitly enable only the capabilities
