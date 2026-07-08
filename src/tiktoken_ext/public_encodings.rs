@@ -9,7 +9,10 @@ use std::{
 use base64::{prelude::BASE64_STANDARD, Engine as _};
 
 use crate::tiktoken::{CoreBPE, Rank};
-use sha1::Sha1;
+// sha1 (digest 0.10) and sha2 (digest 0.11) pin different major versions of
+// `digest`, so their `Digest` traits are distinct types despite the same
+// name -- both `as _` imports are needed and resolve per receiver type.
+use sha1::{Digest as _, Sha1};
 use sha2::{Digest as _, Sha256};
 
 #[derive(Debug, thiserror::Error)]
@@ -367,7 +370,7 @@ where
     }
     if let Some(hasher) = hasher {
         let expected_hash = expected_hash.unwrap();
-        let computed_hash = format!("{:x}", hasher.finalize());
+        let computed_hash = hex::encode(hasher.finalize());
         if computed_hash != expected_hash {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -447,7 +450,7 @@ async fn download_or_find_cached_file_bytes(
 ) -> Result<Vec<u8>, RemoteVocabFileError> {
     let bytes = load_remote_file_bytes(url).await?;
     if let Some(expected_hash) = expected_hash {
-        let computed_hash = format!("{:x}", Sha256::digest(&bytes));
+        let computed_hash = hex::encode(Sha256::digest(&bytes));
         if computed_hash != expected_hash {
             return Err(RemoteVocabFileError::HashMismatch {
                 file_url: url.to_string(),
@@ -481,7 +484,7 @@ fn resolve_cache_dir() -> Result<PathBuf, RemoteVocabFileError> {
 fn resolve_cache_path(cache_dir: &Path, url: &str) -> PathBuf {
     let mut hasher = Sha1::new();
     hasher.update(url.as_bytes());
-    let cache_key = format!("{:x}", hasher.finalize());
+    let cache_key = hex::encode(hasher.finalize());
     cache_dir.join(cache_key)
 }
 
@@ -496,10 +499,17 @@ fn verify_file_hash(
         .map_err(|e| RemoteVocabFileError::IOError(format!("opening file {file_path:?}"), e))?;
     let mut reader = BufReader::new(file);
     let mut hasher = Sha256::new();
-    std::io::copy(&mut reader, &mut hasher).map_err(|e| {
-        RemoteVocabFileError::IOError(format!("copying file {file_path:?} contents to hasher"), e)
-    })?;
-    let computed_hash = format!("{:x}", hasher.finalize());
+    let mut buffer = [0u8; 8192];
+    loop {
+        let bytes_read = reader.read(&mut buffer).map_err(|e| {
+            RemoteVocabFileError::IOError(format!("reading file {file_path:?}"), e)
+        })?;
+        if bytes_read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..bytes_read]);
+    }
+    let computed_hash = hex::encode(hasher.finalize());
     Ok(computed_hash == expected_hash)
 }
 
@@ -531,7 +541,7 @@ fn load_remote_file(url: &str, destination: &Path) -> Result<String, RemoteVocab
         })?;
         hasher.update(&buffer[..bytes_read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hex::encode(hasher.finalize()))
 }
 
 #[cfg(target_arch = "wasm32")]
